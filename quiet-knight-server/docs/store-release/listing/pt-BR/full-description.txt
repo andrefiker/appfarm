@@ -1,0 +1,20 @@
+Quiet Knight Forest reúne partidas de xadrez, estudo de posições e jogos online por convite. A interface do aplicativo está em inglês.
+
+UMA MESA PARA JOGAR
+Enfrente o computador, escolha as peças brancas ou pretas e ajuste a dificuldade. No estúdio local, duas pessoas também podem jogar no mesmo aparelho, alternando os turnos.
+
+ESPAÇO PARA ESTUDAR
+Explore posições com análise local do Stockfish, acompanhe a sequência de lances e experimente outras ideias no editor de posições. Pratique táticas e finais com os exercícios incluídos e percorra linhas iniciais de aberturas.
+
+O estúdio oferece ferramentas de texto FEN e PGN e partidas locais de Chess960. As avaliações do motor são estimativas de buscas limitadas; podem mudar conforme a posição e o tempo de análise. Chess960 está disponível apenas nos modos locais.
+
+AJUSTE SUA MESA
+Escolha aparência clara ou escura, tamanho do texto, contraste, sons e animações. Há opções de confirmação de lances, controles para canhotos e Quiet Mode para reduzir efeitos durante a partida.
+
+CONVIDE ALGUÉM
+Crie uma partida online e compartilhe o convite, ou entre usando o código de uma sala. O jogo online depende de conexão com a internet e da disponibilidade do serviço.
+
+CONTA OPCIONAL
+Você pode começar a jogar localmente sem criar conta. Uma conta opcional permite acessar resultados e histórico online. Ao usar partidas online e recursos de conta, os dados necessários a essas funções são enviados ao serviço do aplicativo.
+
+O computador e o estúdio usam um motor local. Partidas online, recuperação de conta e histórico online precisam de internet. A interface, os controles e os textos de estudo estão atualmente em inglês.

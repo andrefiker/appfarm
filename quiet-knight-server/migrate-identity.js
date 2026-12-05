@@ -9,7 +9,7 @@ if (process.env.QK_APPLY_IDENTITY_MIGRATIONS !== 'true' || !process.env.DATABASE
   try {
     await identities.migrate();
     status = await identities.health();
-    if (!status.available || status.migration < 4) throw new Error('schema verification failed');
+    if (!status.available || status.migration < 5) throw new Error('schema verification failed');
     console.log(JSON.stringify({ event: 'identity.migration.complete', migration: status.migration }));
   } catch (error) {
     console.error(JSON.stringify({ event: 'identity.migration.failed', name: error?.name || 'Error', code: error?.code || null, migration: status?.migration ?? null, available: status?.available ?? null }));

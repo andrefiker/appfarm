@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "status": "DRAFT_NOT_SUBMITTED",
+  "prepared_date": "2026-12-05",
+  "intended_store": "Google Play",
+  "draft_product_name": "Quiet Knight Forest",
+  "app_ui_languages_verified_in_source": [
+    "en-US"
+  ],
+  "count_method": "Unicode code points of the entire exact UTF-8 file, including spaces and embedded LF newlines. Field files have no trailing newline and are NFC-normalized.",
+  "limits_verified_date": "2026-12-05",
+  "official_limits_source": "https://support.google.com/googleplay/android-developer/answer/9859152?hl=en",
+  "official_limits": {
+    "app-name": 30,
+    "short-description": 80,
+    "full-description": 4000
+  },
+  "release_blockers": [
+    "Owner must resolve naming/confusion with The Quiet Knight before final graphics or submission.",
+    "Source-backed features require verification in the exact Android release candidate.",
+    "Current UI is English; PT-BR listing does not imply UI localization.",
+    "No billing, paid extras, or active monetization implemented in the audited source; pricing model is undecided.",
+    "Privacy/Data Safety and account-deletion declarations require verified release-service behavior and owner operational details.",
+    "Real store screenshots are pending; no final graphics are included.",
+    "Developer account status, applicable testing gate, and submission approval are not established by these files."
+  ],
+  "locales": {
+    "pt-BR": {
+      "app-name": {
+        "file": "pt-BR/app-name.txt",
+        "characters_codepoints": 19,
+        "limit": 30,
+        "remaining_characters": 11,
+        "utf8_bytes": 19,
+        "newlines": 0,
+        "trailing_newline": false,
+        "sha256": "34f759b723885b4364880383a24f0d4017116c3cfe96d0930e766ccf173561ef"
+      },
+      "short-description": {
+        "file": "pt-BR/short-description.txt",
+        "characters_codepoints": 69,
+        "limit": 80,
+        "remaining_characters": 11,
+        "utf8_bytes": 70,
+        "newlines": 0,
+        "trailing_newline": false,
+        "sha256": "8064b9f8ba1cca08135c6def38fc8723ba5d5ed26ca77f19336b4b05b9a86c58"
+      },
+      "full-description": {
+        "file": "pt-BR/full-description.txt",
+        "characters_codepoints": 1675,
+        "limit": 4000,
+        "remaining_characters": 2325,
+        "utf8_bytes": 1728,
+        "newlines": 19,
+        "trailing_newline": false,
+        "sha256": "b89651febe078222f47c3abe6280694114ceba3cc0001cc0b93800aafb00095b"
+      }
+    },
+    "en-US": {
+      "app-name": {
+        "file": "en-US/app-name.txt",
+        "characters_codepoints": 19,
+        "limit": 30,
+        "remaining_characters": 11,
+        "utf8_bytes": 19,
+        "newlines": 0,
+        "trailing_newline": false,
+        "sha256": "34f759b723885b4364880383a24f0d4017116c3cfe96d0930e766ccf173561ef"
+      },
+      "short-description": {
+        "file": "en-US/short-description.txt",
+        "characters_codepoints": 63,
+        "limit": 80,
+        "remaining_characters": 17,
+        "utf8_bytes": 63,
+        "newlines": 0,
+        "trailing_newline": false,
+        "sha256": "471eb08708598b456b57fdcf1fe5c499a983c6f1ffa71ba99e89fb961a558c1e"
+      },
+      "full-description": {
+        "file": "en-US/full-description.txt",
+        "characters_codepoints": 1536,
+        "limit": 4000,
+        "remaining_characters": 2464,
+        "utf8_bytes": 1536,
+        "newlines": 19,
+        "trailing_newline": false,
+        "sha256": "1957d2be2776b9b39b5f91f08a57d2d25ec5bc099cf6f702b9fb1f78d938f6ff"
+      }
+    }
+  }
+}

@@ -94,7 +94,8 @@ type Modal =
   | "invite"
   | null;
 const REACTIONS:Record<string,string>={hello:"👋", "well-played":"👏",thanks:"🙏",fox:"🦊",owl:"🦉",tortoise:"🐢"};
-const BUILD = "Quiet Knight 1.6.20 · Board only";
+declare const __QK_APP_VERSION__: string;
+const BUILD = `Quiet Knight Forest ${__QK_APP_VERSION__}`;
 function roleColor(role: Role | null): Color | null {
   return role === "white" ? "w" : role === "black" ? "b" : null;
 }

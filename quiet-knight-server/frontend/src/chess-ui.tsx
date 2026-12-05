@@ -930,7 +930,7 @@ export function HomeSurface({
         <section className="home-intro">
           <p className="intro-caption">CHESS, AT YOUR PACE</p>
           <h1>
-            Your next
+            Your next{" "}
             <br />
             <em>good move.</em>
           </h1>

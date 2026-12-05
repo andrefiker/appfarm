@@ -1,0 +1,213 @@
+name: Quiet Knight unsigned store preflight
+
+on:
+  push:
+    branches: [codex/quiet-knight-store-prep-20261205]
+    paths:
+      - 'android-store/**'
+      - 'quiet-knight-server/**'
+      - '.github/workflows/quiet-knight-store-preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quiet-knight-store-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/codex/quiet-knight-store-prep-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      QK_APP_VERSION: '1.6.24'
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: quiet_knight_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d quiet_knight_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            quiet-knight-server/package-lock.json
+            quiet-knight-server/frontend/package-lock.json
+            quiet-knight-server/frontend-acceptance/package-lock.json
+
+      - name: Verify isolated game service
+        working-directory: quiet-knight-server
+        run: |
+          npm ci --ignore-scripts
+          node --check server.js
+          node tests/account-deletion-unit.test.mjs
+          node --test tests/amateur.test.mjs tests/teaching.test.mjs tests/teaching-settlement.test.mjs tests/series-score.test.mjs
+          node tests/teaching-http-ci.mjs
+
+      - name: Verify account deletion with synthetic local data
+        working-directory: quiet-knight-server
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/quiet_knight_test
+          REDIS_URL: redis://127.0.0.1:6379
+        run: node tests/account-deletion.test.mjs
+
+      - name: Verify and build the existing game
+        working-directory: quiet-knight-server/frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+          node --experimental-strip-types tests/piece-captures.test.mjs
+          node --experimental-strip-types tests/head-to-head.test.mjs
+          node --experimental-strip-types tests/amateur-threats.test.mjs
+          node --experimental-strip-types --test tests/computer-difficulty.test.mjs
+          node tests/clean-table.test.mjs
+          npm run test:account
+          node --experimental-strip-types tests/account-deletion.test.mjs
+          npm run test:studio
+          npm run test:review
+          npm run test:effects
+          npm run test:archive
+          node --test tests/store-assets.test.mjs
+          npm run build -- --base=./
+          node scripts/prepare-store-assets.mjs
+
+      - name: Verify local web preview offline behavior
+        working-directory: quiet-knight-server/frontend-acceptance
+        env:
+          QK_FRONTEND_URL: http://127.0.0.1:4173/
+        run: |
+          npm ci --ignore-scripts
+          if command -v google-chrome >/dev/null 2>&1; then
+            export QK_CHROMIUM_PATH="$(command -v google-chrome)"
+          else
+            unset QK_CHROMIUM_PATH
+            npx playwright install --with-deps chromium
+          fi
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory ../frontend/dist > "$RUNNER_TEMP/quiet-knight-web-preview.log" 2>&1 &
+          QK_PREVIEW_PID=$!
+          trap 'kill "$QK_PREVIEW_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:4173/ >/dev/null
+          npx playwright test store-offline.spec.js deletion-recovery.spec.js --workers=1 --reporter=list
+
+      - name: Collect passing web preview screenshots
+        run: |
+          mkdir -p release/web-preview
+          cp quiet-knight-server/frontend-acceptance/output/store-preview/*.png release/web-preview/
+          cat > release/web-preview/README-WEB-PREVIEW.txt <<'NOTICE'
+          These images are Chromium web previews of the local release candidate,
+          captured by the passing store-offline.spec.js checks. All game data
+          is synthetic. They are not screenshots of an installed Android app.
+
+          Native store screenshots still require validation against the final
+          signed Android build. No physical-device testing is claimed here.
+          NOTICE
+
+      - name: Package exact corresponding source for release review
+        run: python3 quiet-knight-server/frontend/scripts/package-store-source.py --output release
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Install API 36 build tools
+        run: |
+          QK_SDKMANAGER=""
+          for candidate in "${ANDROID_HOME:?Android SDK root missing}/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then QK_SDKMANAGER="$candidate"; break; fi
+          done
+          if [ -z "$QK_SDKMANAGER" ]; then
+            echo 'Android SDK manager is missing from the runner SDK installation.' >&2
+            exit 1
+          fi
+          "$QK_SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Bundle only the verified frontend
+        run: |
+          mkdir -p android-store/app/src/main/assets/quiet-knight
+          cp -R quiet-knight-server/frontend/dist/. android-store/app/src/main/assets/quiet-knight/
+
+      - name: Compile unsigned Forest APK and AAB
+        working-directory: android-store
+        run: >-
+          gradle --no-daemon --console=plain --stacktrace
+          -PqkStandaloneForest -PqkPlayStore
+          :app:assembleQuietKnightRelease :app:bundleQuietKnightRelease
+
+      - name: Verify pinned public bundle inspection tool
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          printf 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  %s\n' "$RUNNER_TEMP/bundletool.jar" | sha256sum --check -
+
+      - name: Prepare unsigned artifacts and inspect actual manifests
+        run: |
+          mkdir -p release
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 -f 4 android-store/app/build/outputs/apk/quietKnight/release/app-quietKnight-release-unsigned.apk release/Quiet-Knight-Forest-1.6.24-UNSIGNED.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 -c 4 release/Quiet-Knight-Forest-1.6.24-UNSIGNED.apk
+          cp android-store/app/build/outputs/bundle/quietKnightRelease/app-quietKnight-release.aab release/Quiet-Knight-Forest-1.6.24-UNSIGNED.aab
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging release/Quiet-Knight-Forest-1.6.24-UNSIGNED.apk > release/apk-badging.txt
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle=release/Quiet-Knight-Forest-1.6.24-UNSIGNED.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle=release/Quiet-Knight-Forest-1.6.24-UNSIGNED.aab --module=base > release/aab-manifest.xml
+          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" release/apksigner.jar
+          printf '%s\n' "$GITHUB_SHA" > release/source-commit.txt
+          cat > release/README-UNSIGNED.txt <<'NOTICE'
+          Quiet Knight Forest 1.6.24 / code 55 — unsigned store preflight
+
+          These APK and AAB files are unsigned, not upload-ready, and not
+          installable release artifacts. No signing key was accessed or created.
+          apksigner.jar is the public Android verification tool, not a key.
+
+          The Forest package identity is preserved. Device installation, offline
+          execution on Android, Play Console approval and publication are not
+          established by this build. Keep the existing signed installation and
+          its saves. Do not replace its signing identity to use these files.
+
+          Review verification.json, source-commit.txt and SHA256SUMS alongside
+          the privacy, licensing, account-deletion and store-readiness review.
+          No production service, store listing or payment setting was changed.
+          NOTICE
+
+      - name: Verify identity, unsigned state, assets and integrity
+        run: |
+          python3 android-store/scripts/verify-store-artifacts.py --release-dir release --web-dir quiet-knight-server/frontend/dist --commit "$GITHUB_SHA"
+          cd release
+          sha256sum --check SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiet-knight-forest-1.6.24-UNSIGNED-store-preflight
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

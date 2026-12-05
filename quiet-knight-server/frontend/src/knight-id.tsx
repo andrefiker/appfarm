@@ -1,6 +1,8 @@
 import { historyEntry } from './post-game';
 import { identityHeaders } from './player-credential';
 import { accountRequest, accountServiceReady } from './account-api';
+import { DELETION_RECEIPT_KEY, newDeletionReceipt, removeAccountLocalStorage } from './account-deletion';
+import { eraseAccountArchive } from './move-archive';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -25,9 +27,30 @@ export function useKnightId(){
  const claim=(password:string)=>act('/players/claim',{password});
  const recordComputer=useCallback(async(game:{client_game_id:string;moves:{from:string;to:string;promotion?:string}[];human_color:'w'|'b';level:number})=>{try{await playerRequest('/players/me/computer-games',game);await refresh();return true;}catch(e){setError(e instanceof Error?e.message:'Completed game could not be saved. Reconnect to retry.');return false;}},[refresh]);
  const logout=useCallback(async()=>{try{await playerRequest('/players/logout',{});authRevision.current++;setPlayer(null);setGames([]);setComputerGames([]);setRecoveryCode('');setError('');try{localStorage.removeItem('qk-player-token-v1');localStorage.removeItem('qk-player-profile-v1');localStorage.removeItem('qk-player-active-v1');}catch{}}catch(e){setError(e instanceof Error?e.message:'Could not log out. Please try again.');}},[]);
+ const requestDeletion=useCallback(async(password:string,confirm_handle:string)=>{
+  if(busy||!player?.registered)return false;
+  const playerId=player.id,receipt=newDeletionReceipt();
+  setBusy(true);setError('');
+  try{
+   // Save the status receipt before sending. If the connection is interrupted,
+   // it can establish whether the irreversible request was accepted.
+   localStorage.setItem(DELETION_RECEIPT_KEY,JSON.stringify({receipt,playerId}));
+   const result=await accountRequest<{status:string}>('/players/me/delete',{password,confirm_handle,receipt},identityHeaders());
+   if(result.status!=='pending')throw Error('Deletion status could not be verified. Check your private receipt.');
+   // Stop profile-owned effects before waiting for IndexedDB. The status page
+   // performs a further scoped sweep after this React application unmounts.
+   authRevision.current++;setPlayer(null);setGames([]);setComputerGames([]);setRecoveryCode('');
+   let localCleanupIncomplete=false;
+   try{removeAccountLocalStorage(playerId);await eraseAccountArchive(playerId);removeAccountLocalStorage(playerId);}catch{localCleanupIncomplete=true;}
+   localStorage.setItem(DELETION_RECEIPT_KEY,JSON.stringify({receipt,playerId,localCleanupIncomplete}));
+   window.location.assign('/delete-account.html');
+   return true;
+  }catch(e){setError((e instanceof Error?e.message:'Deletion could not be confirmed.')+' Check deletion status before retrying.');return false;}
+  finally{setBusy(false);}
+ },[busy,player]);
  const clearRecoveryCode=useCallback(()=>setRecoveryCode(''),[]);
  const playerAccount=player?.registered?player:null;
- return{player:playerAccount,profile:player,registered:player?.registered===true,games,computerGames,busy,error,recoveryCode,clearRecoveryCode,register,login,recover,claim,logout,refresh,recordComputer};
+ return{player:playerAccount,profile:player,registered:player?.registered===true,games,computerGames,busy,error,recoveryCode,clearRecoveryCode,register,login,recover,claim,logout,refresh,recordComputer,requestDeletion};
 }
 
 export function AccountGate({knight,embedded=false,onContinue}:{knight:ReturnType<typeof useKnightId>;embedded?:boolean;onContinue?:()=>void}){
@@ -55,10 +78,28 @@ export function AccountGate({knight,embedded=false,onContinue}:{knight:ReturnTyp
   {view==='choose'&&knight.profile&&!knight.profile.registered?<button className="secondary wide" onClick={()=>setView('claim')}>Link this existing Knight ID</button>:null}
   {view==='login'?<button className="text-button" onClick={()=>setView('recover')}>Forgot password?</button>:null}
   {view==='choose'&&knight.error?<p role="alert">{knight.error}</p>:null}
+  <p className="settings-note"><a href="/delete-account.html">Delete an account or check a deletion request</a></p>
  </section></div>;
+}
+
+function DeleteAccountControls({knight}:{knight:ReturnType<typeof useKnightId>}){
+ const[open,setOpen]=useState(false),[password,setPassword]=useState(''),[confirmation,setConfirmation]=useState(''),[acknowledged,setAcknowledged]=useState(false);
+ async function submit(e:FormEvent){e.preventDefault();await knight.requestDeletion(password,confirmation);setPassword('');}
+ return <section className="knight-details">
+  <button className="danger-button wide" type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open}>Delete account</button>
+  {open?<form className="account-form" onSubmit={submit}><h3>Delete your Quiet Knight account</h3>
+   <p>Your account, sign-ins, computer history and notification subscriptions will be removed. Active games will close. Opponents keep shared moves and results with your name removed.</p>
+   <p>This device's account saves and archive will be removed where accessible. Copies on other devices and files you exported must be removed there. This cannot be undone.</p>
+   <label htmlFor="delete-confirmation">Type {knight.player?.handle} to confirm</label><input id="delete-confirmation" value={confirmation} onChange={e=>setConfirmation(e.target.value)} autoComplete="off" required/>
+   <label htmlFor="delete-password">Current password</label><input id="delete-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" maxLength={128} required/>
+   <label><input type="checkbox" checked={acknowledged} onChange={e=>setAcknowledged(e.target.checked)}/> I understand this permanently removes my account.</label>
+   <button className="danger-button wide" type="submit" disabled={knight.busy||!acknowledged||confirmation!==knight.player?.handle}>{knight.busy?'Submitting request…':'Request permanent deletion'}</button>
+   <a href="/delete-account.html">Check a previous deletion request</a>
+  </form>:null}
+ </section>;
 }
 
 export function KnightIdPanel({knight,onView}:{knight:ReturnType<typeof useKnightId>;onView?:(game:RememberedGame)=>void}){
  const p=knight.player;const history=p?knight.games.map(game=>({game,entry:historyEntry(game,p.id)})).filter(item=>item.entry!==null):[];
- return <div className="knight-panel">{p?<><p className="knight-name">{p.handle}</p><p className="quiet-points"><strong>{p.quiet_points}</strong> Quiet Points</p><p className="knight-record">Human: {p.human_wins} wins · {p.human_draws} draws · {p.human_losses} losses ({p.human_games} games)</p><p className="knight-record">Computer: {p.computer_wins} wins · {p.computer_draws} draws · {p.computer_losses} losses ({p.computer_games} games)</p><p className="settings-note">{p.scored_games} human games scored for Quiet Points<br/>Current streak {p.current_win_streak} · Best {p.best_win_streak}</p><button className="secondary wide" type="button" onClick={()=>void knight.logout()}>Log Out</button></>:null}{knight.error?<p role="alert">{knight.error}</p>:null}<details className="knight-details"><summary>About Quiet Points</summary><p>Win +3 · Draw +1 · Loss +0. Human games with two different Knight IDs only. The first three scored games between a pair within 24 hours award points; further rematches are casual. This is not a chess rating.</p></details>{p?<><section className="knight-history" aria-labelledby="knight-history-title"><h3 id="knight-history-title">Human game history</h3>{history.length?history.map(({game:g,entry:e})=>e?<button className="memory-game knight-history-game" type="button" key={g.id} onClick={()=>onView?.(g)} disabled={!onView}><span className="history-opponent">vs {e.opponent}</span><span className="history-result">{e.outcome} · {e.color}{g.scored?'':' · Casual'}</span><small className="history-meta"><span>{e.moves} moves · {e.pointsText}</span><time dateTime={g.ended_at}>{e.date}</time></small></button>:null):<p className="settings-note">No completed human games yet.</p>}</section><section className="knight-history" aria-labelledby="computer-history-title"><h3 id="computer-history-title">Computer game history</h3>{knight.computerGames.length?knight.computerGames.map(g=><div className="memory-game knight-history-game" key={g.id}><span>{g.result==='1/2-1/2'?'Draw':g.result==='1-0'?'White won':'Black won'} · Level {g.level}</span><time dateTime={g.ended_at}>{new Date(g.ended_at).toLocaleDateString()}</time></div>):<p className="settings-note">No completed computer games yet.</p>}</section></>:null}</div>;
+ return <div className="knight-panel">{p?<><p className="knight-name">{p.handle}</p><p className="quiet-points"><strong>{p.quiet_points}</strong> Quiet Points</p><p className="knight-record">Human: {p.human_wins} wins · {p.human_draws} draws · {p.human_losses} losses ({p.human_games} games)</p><p className="knight-record">Computer: {p.computer_wins} wins · {p.computer_draws} draws · {p.computer_losses} losses ({p.computer_games} games)</p><p className="settings-note">{p.scored_games} human games scored for Quiet Points<br/>Current streak {p.current_win_streak} · Best {p.best_win_streak}</p><button className="secondary wide" type="button" onClick={()=>void knight.logout()}>Log Out</button><DeleteAccountControls knight={knight}/></>:null}{knight.error?<p role="alert">{knight.error}</p>:null}<details className="knight-details"><summary>About Quiet Points</summary><p>Win +3 · Draw +1 · Loss +0. Human games with two different Knight IDs only. The first three scored games between a pair within 24 hours award points; further rematches are casual. This is not a chess rating.</p></details>{p?<><section className="knight-history" aria-labelledby="knight-history-title"><h3 id="knight-history-title">Human game history</h3>{history.length?history.map(({game:g,entry:e})=>e?<button className="memory-game knight-history-game" type="button" key={g.id} onClick={()=>onView?.(g)} disabled={!onView}><span className="history-opponent">vs {e.opponent}</span><span className="history-result">{e.outcome} · {e.color}{g.scored?'':' · Casual'}</span><small className="history-meta"><span>{e.moves} moves · {e.pointsText}</span><time dateTime={g.ended_at}>{e.date}</time></small></button>:null):<p className="settings-note">No completed human games yet.</p>}</section><section className="knight-history" aria-labelledby="computer-history-title"><h3 id="computer-history-title">Computer game history</h3>{knight.computerGames.length?knight.computerGames.map(g=><div className="memory-game knight-history-game" key={g.id}><span>{g.result==='1/2-1/2'?'Draw':g.result==='1-0'?'White won':'Black won'} · Level {g.level}</span><time dateTime={g.ended_at}>{new Date(g.ended_at).toLocaleDateString()}</time></div>):<p className="settings-note">No completed computer games yet.</p>}</section></>:null}</div>;
 }

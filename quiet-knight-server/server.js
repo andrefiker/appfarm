@@ -13,6 +13,7 @@ import { createClient } from 'redis';
 import { WebSocketServer } from 'ws';
 import { StockfishService, EngineError } from './stockfish.js';
 import {IdentityStore,IdentityError,publicPlayer,terminal} from './identity.js';
+import {AccountDeletionService} from './account-deletion.js';
 import {ownsRoomSeat,requireAuthenticated} from './access-control.js';
 import {PushService,PushError,movePushPlan,nudgePlan} from './push-notifications.js';
 import {frontendPath} from './frontend-delivery.js';
@@ -50,7 +51,7 @@ const digestJoin = joinKey => hash(joinKey);
 function publicRoom(room) {
   const last = room.moves.length ? room.moves[room.moves.length - 1] : null;
   return {
-    code: room.code,
+    code: room.code, account_deleted: room.account_deleted === true,
     kind: room.kind||"live", variant:"standard", white_nickname:room.white_nickname||"", black_nickname:room.black_nickname||"",
     teaching_revision:teachingState(room).rev,
     amateur:amateurView(room),
@@ -96,7 +97,8 @@ async function expireRoom(room, now=Date.now()) {
 async function loadRoom(code) {return await expireRoom(await rawRoom(code));}
 
 async function saveRoom(room) {
-  const saved = await redis.eval(`local current = redis.call('GET',KEYS[1]); if ARGV[1] == '0' then if current then return 0 end else if not current or cjson.decode(current).version ~= tonumber(ARGV[1]) then return 0 end end; redis.call('SET',KEYS[1],ARGV[2]); local candidate=cjson.decode(ARGV[2]); if candidate.status=='waiting' and #candidate.moves==0 then redis.call('EXPIRE',KEYS[1],ARGV[3]) end; if ARGV[5] == '' then redis.call('ZREM',KEYS[2],ARGV[6]) else redis.call('ZADD',KEYS[2],ARGV[5],ARGV[6]) end; redis.call('PUBLISH',KEYS[3],ARGV[4]); return 1`, { keys:[roomKey(room.code),clockIndex,updatesChannel], arguments:[String(room.version-1),JSON.stringify(room),String(ROOM_TTL),JSON.stringify(publicRoom(room)),deadline(room)===null?'':String(deadline(room)),room.code] });
+  const saved = await redis.eval(`local current = redis.call('GET',KEYS[1]); if ARGV[1] == '0' then if current then return 0 end else if not current or cjson.decode(current).version ~= tonumber(ARGV[1]) then return 0 end end; local candidate=cjson.decode(ARGV[2]); for _,side in ipairs({'white_player','black_player'}) do local p=candidate[side]; if type(p)=='table' and p.id and redis.call('EXISTS',ARGV[7]..'deleted-player:'..p.id)==1 then return -1 end end; redis.call('SET',KEYS[1],ARGV[2]); if candidate.status=='waiting' and #candidate.moves==0 then redis.call('EXPIRE',KEYS[1],ARGV[3]) end; if ARGV[5] == '' then redis.call('ZREM',KEYS[2],ARGV[6]) else redis.call('ZADD',KEYS[2],ARGV[5],ARGV[6]) end; redis.call('PUBLISH',KEYS[3],ARGV[4]); return 1`, { keys:[roomKey(room.code),clockIndex,updatesChannel], arguments:[String(room.version-1),JSON.stringify(room),String(ROOM_TTL),JSON.stringify(publicRoom(room)),deadline(room)===null?'':String(deadline(room)),room.code,keyPrefix] });
+  if (saved === -1) { const error = new Error('This game is closed because a player deleted an account'); error.code = 'QK_ACCOUNT_DELETED'; throw error; }
   if (!saved) { const error = new Error('Room changed; retry from the current position'); error.code = 'QK_CONFLICT'; throw error; }
   log('room.saved',{room:room.code,version:room.version,status:room.status});
 }
@@ -154,6 +156,17 @@ subscriber.on('error', () => console.error('[redis] subscription connection erro
 await subscriber.connect();
 await subscriber.subscribe(updatesChannel, message => { try { const view=JSON.parse(message); broadcast(view.code,view); } catch {} });
 
+async function disconnectDeletedPlayer(playerId) {
+  for (const clients of sockets.values()) for (const ws of clients) {
+    if (ws.playerId !== playerId) continue;
+    ws.playerId = null; ws.seatDigest = null; ws.seatRole = 'spectator';
+    if (ws.readyState === 1) ws.close(1008, 'Account deletion requested');
+  }
+}
+await subscriber.subscribe(keyPrefix+'account-disabled', playerId => { void disconnectDeletedPlayer(playerId); });
+const accountDeletion = new AccountDeletionService({identities,redis,keyPrefix,saveRoom,onDisabled:disconnectDeletedPlayer,logger:log});
+
+
 function corsHeaders(origin) {
   const allowed = origin === FRONTEND_ORIGIN || origin === RAILWAY_FRONTEND_ORIGIN || origin === 'http://localhost:5173' || origin === 'http://127.0.0.1:5173';
   return {
@@ -209,12 +222,13 @@ async function handleApi(req, res, url) {
   const origin = req.headers.origin || '';
   if (req.method === 'OPTIONS') return send(res, 204, {}, origin);
   if(req.method==='GET'&&url.pathname==='/capabilities')return send(res,200,CAPABILITIES,origin);
-  if (req.method === 'GET' && url.pathname === '/health') { const identity=await identities.health(); const healthy=redis.isReady&&subscriber.isReady&&identity.available&&identity.migration>=4; return send(res,healthy?200:503,{ok:healthy,service:'quiet-knight-live',build:BUILD,commit:process.env.RAILWAY_GIT_COMMIT_SHA||null,identity,clock:'untimed'},origin); }
+  if (req.method === 'GET' && url.pathname === '/health') { const identity=await identities.health(); const healthy=redis.isReady&&subscriber.isReady&&identity.available&&identity.migration>=5; return send(res,healthy?200:503,{ok:healthy,service:'quiet-knight-live',build:BUILD,commit:process.env.RAILWAY_GIT_COMMIT_SHA||null,identity,clock:'untimed'},origin); }
   if (req.method === 'GET' && url.pathname === '/computer/health') return send(res, computer.ready ? 200 : 503, computer.status(), origin);
   if(req.method==='GET'&&url.pathname==='/push/public-key')return send(res,pushes.available?200:503,{supported:pushes.available,public_key:pushes.available?pushes.publicKey:null},origin);
   if(req.method==='POST'&&(url.pathname==='/push/subscribe'||url.pathname==='/push/unsubscribe')){
     const player=await optionalPlayer(req);const input=await bodyJson(req);const code=normalizeCode(input.room_code);const room=await loadRoom(code);
     if(!room)return send(res,404,{error:'Room not found'},origin);
+    if(room.account_deleted)return send(res,410,{error:'This game is closed because a player deleted an account'},origin);
     const token=typeof input.seat_token==='string'?input.seat_token:'';
     const color=token&&token===room.white_token?'w':token&&token===room.black_token?'b':null;
     if(!color||!ownsRoomSeat(room,token,player?.id))return send(res,403,{error:'This Knight ID does not own that seat'},origin);
@@ -232,6 +246,24 @@ async function handleApi(req, res, url) {
     else if(kind==='recover')result=await identities.recover(input.handle,input.recovery_code,input.password);
     else result=await identities.claim(req.headers.authorization,identityCookie(req),input.password);
     const{session,...publicResult}=result;return sendSession(res,kind==='register'?201:200,publicResult,origin,session);
+  }
+  if(req.method==='POST'&&['/players/me/delete','/players/deletion-status'].includes(url.pathname)){
+    const permittedOrigins=[FRONTEND_ORIGIN,RAILWAY_FRONTEND_ORIGIN,'http://localhost:5173','http://127.0.0.1:5173'];
+    if(!permittedOrigins.includes(origin)||!String(req.headers['content-type']||'').toLowerCase().startsWith('application/json'))
+      return send(res,403,{error:'Use the Quiet Knight account page to request deletion'},origin);
+    const forwarded=String(req.headers['x-forwarded-for']||'').split(',').map(value=>value.trim()).filter(Boolean);
+    const address=forwarded.at(-1)||req.socket.remoteAddress||'unknown';
+    const kind=url.pathname.endsWith('/delete')?'delete':'deletion-status';
+    const key=keyPrefix+'identity:'+kind+':'+hash(address),count=await redis.incr(key);
+    if(count===1)await redis.expire(key,3600);
+    if(count>(kind==='delete'?10:120))return send(res,429,{error:'Please wait before trying again'},origin);
+    const input=await bodyJson(req);
+    if(kind==='deletion-status')return send(res,200,await accountDeletion.status(input.receipt),origin);
+    const player=await authenticated(req);
+    const result=await accountDeletion.request(player.id,input);
+    sendLoggedOut(res,202,result,origin);
+    void accountDeletion.processPending();
+    return;
   }
   if(req.method==='POST'&&url.pathname==='/players/logout'){await identities.logout(identityCookie(req));return sendLoggedOut(res,200,{ok:true},origin);}
   if(req.method==='GET'&&url.pathname==='/players/me'){
@@ -276,6 +308,7 @@ async function handleApi(req, res, url) {
   const action = match[2] || '';
   let room = await loadRoom(code);
   if (!room) return send(res, 404, { error: 'Room not found' }, origin);
+  if (room.account_deleted && req.method !== 'GET') return send(res,410,{error:'This game is closed because a player deleted an account'},origin);
   if (req.method === 'GET' && !action) {return send(res, 200, { room: publicRoom(await settleRoom(room)) }, origin);}
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, origin);
   const input = await bodyJson(req);
@@ -494,7 +527,8 @@ function staticHeaders(filePath,fallback=false){
   const name=path.basename(filePath);
   const ext=path.extname(filePath).toLowerCase();
   const headers={'Content-Type':STATIC_TYPES.get(ext)||'application/octet-stream','X-Content-Type-Options':'nosniff'};
-  if(fallback||name==='index.html') headers['Cache-Control']='no-cache';
+  if(name==='delete-account.html'||name==='delete-account.js'){headers['Cache-Control']='no-store';headers['Referrer-Policy']='no-referrer';headers['X-Frame-Options']='DENY';}
+  else if(fallback||name==='index.html') headers['Cache-Control']='no-cache';
   else if(name==='sw.js'){headers['Cache-Control']='no-cache';headers['Service-Worker-Allowed']='/';}
   else if(name==='manifest.webmanifest') headers['Cache-Control']='no-cache';
   else if(filePath.includes(path.sep+'assets'+path.sep)) headers['Cache-Control']='public, max-age=31536000, immutable';
@@ -541,6 +575,7 @@ const server = http.createServer((req, res) => {
     if(err instanceof ConsentError||err instanceof TeachingError||err instanceof AmateurError)return send(res,err.status,{error:err.message},req.headers.origin||'');
     if(err instanceof IdentityError)return send(res,err.status,{error:err.message},req.headers.origin||'');
     if(err instanceof PushError)return send(res,err.status,{error:err.message},req.headers.origin||'');
+    if (err?.code === 'QK_ACCOUNT_DELETED') return send(res,410,{error:err.message},req.headers.origin||'');
     if (err?.code === 'QK_CONFLICT') return send(res,409,{error:'Room changed; retry from the current position'},req.headers.origin||'');
     log('http.error',{name:err?.name||'Error'});
     if(!res.headersSent)send(res,500,{error:'Server error'},req.headers.origin||'');else res.end();
@@ -618,5 +653,9 @@ clockTimer.unref();
 for await (const key of redis.scanIterator({MATCH:keyPrefix+'room:*',COUNT:100})) {
   await redis.eval(`local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end; local r=cjson.decode(raw); if r.status~='waiting' or #r.moves>0 then redis.call('PERSIST',KEYS[1]) end; if r.status=='active' and r.time_control and (r.clock_running_color=='w' or r.clock_running_color=='b') and type(r.turn_started_at)=='number' then local ms=r.white_time_ms; if r.clock_running_color=='b' then ms=r.black_time_ms end; redis.call('ZADD',KEYS[2],r.turn_started_at+ms,r.code) end; return 1`,{keys:[key,clockIndex],arguments:[]});
 }
+
+const deletionTimer=setInterval(()=>{void accountDeletion.processPending();},30000);
+deletionTimer.unref();
+await accountDeletion.processPending();
 
 server.listen(PORT, '0.0.0.0', () => log('server.listening',{port:PORT,build:BUILD,origin:FRONTEND_ORIGIN}));

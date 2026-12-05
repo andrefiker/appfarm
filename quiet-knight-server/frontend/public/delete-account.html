@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Excluir conta — Quiet Knight</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1b19;color:#f2ecdf}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:0 auto;padding:32px 22px 72px}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:2.4rem}p,li{line-height:1.65}section{border:1px solid #4a6557;border-radius:12px;padding:22px;margin:24px 0}form{display:grid;gap:12px}input,button{font:inherit;min-height:44px;border-radius:6px;border:1px solid #61766b;padding:10px;background:#162f27;color:inherit}button{cursor:pointer;background:#dec397;color:#24241d;font-weight:600}button:disabled{opacity:.55;cursor:wait}a{color:#efd4a5}label{font-weight:600}.check{font-weight:400;display:flex;gap:12px;align-items:start}.check input{min-height:22px;width:22px;flex:none}small{line-height:1.5;color:#becbbf}#status{padding:14px;background:#18362b;border-radius:6px;overflow-wrap:anywhere}details{margin:20px 0}summary{cursor:pointer;padding:10px 0}.danger{background:#dcb3a4}input:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #efd4a5;outline-offset:3px}
+  </style>
+  <script type="module" src="/delete-account.js"></script>
+</head>
+<body><main>
+  <a href="/">Quiet Knight</a>
+  <h1>Excluir sua conta</h1>
+  <p>Você pode solicitar a exclusão aqui, sem instalar o aplicativo. Precisamos confirmar seu Knight ID e sua senha atual para proteger sua conta.</p>
+  <section aria-labelledby="scope-title"><h2 id="scope-title">O que acontece</h2>
+    <ul>
+      <li>A conta é desativada e suas sessões são encerradas assim que a solicitação é aceita.</li>
+      <li>São removidos o cadastro, as credenciais, o histórico contra o computador e as inscrições de notificação vinculadas à conta.</li>
+      <li>Partidas ativas são encerradas. Adversários mantêm os lances e resultados compartilhados, com seu nome e vínculo com a conta removidos.</li>
+      <li>O aplicativo tenta remover os dados desse perfil no dispositivo em que a solicitação foi feita. Dados em outros dispositivos, arquivos exportados e notificações já enviadas precisam ser removidos nesses locais.</li>
+    </ul>
+    <p>A exclusão é permanente. <strong>Solicitação aceita não significa exclusão concluída.</strong> Guarde o comprovante privado e confira o andamento abaixo. A página só confirma a conclusão após o processamento no servidor.</p>
+    <small>O registro mínimo de andamento é mantido por 30 dias após a conclusão.</small>
+  </section>
+  <section aria-labelledby="delete-title"><h2 id="delete-title">Solicitar exclusão permanente</h2>
+    <form id="delete-form">
+      <label for="handle">Knight ID</label><input id="handle" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="20" required>
+      <label for="password">Senha atual</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required>
+      <label for="confirm-handle">Digite novamente seu Knight ID, exatamente como cadastrado</label><input id="confirm-handle" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <label class="check"><input id="acknowledge" type="checkbox" required><span>Entendo que a exclusão é permanente e encerra minhas partidas ativas.</span></label>
+      <button id="delete-button" class="danger" type="submit">Confirmar e solicitar exclusão</button>
+    </form>
+    <p id="request-message" role="alert" aria-live="polite"></p>
+    <details><summary>Esqueci minha senha</summary><p>Use seu código de recuperação para definir uma nova senha. Depois, preencha a solicitação de exclusão acima.</p>
+      <form id="recover-form">
+        <label for="recover-handle">Knight ID</label><input id="recover-handle" autocomplete="username" autocapitalize="none" required>
+        <label for="recover-code">Código de recuperação</label><input id="recover-code" autocomplete="off" required>
+        <label for="recover-password">Nova senha</label><input id="recover-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+        <button id="recover-button" type="submit">Recuperar acesso</button>
+      </form><p id="recover-message" role="status"></p>
+    </details>
+  </section>
+  <section aria-labelledby="status-title"><h2 id="status-title">Consultar andamento</h2>
+    <p>O comprovante permite consultar apenas o andamento. Ele não contém sua senha. Guarde-o em um local privado antes de limpar os dados do navegador.</p>
+    <form id="status-form"><label for="receipt">Comprovante privado</label><input id="receipt" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9_-]{43}" required><button id="status-button" type="submit">Consultar solicitação</button></form>
+    <p id="status" role="status" aria-live="polite">Nenhuma solicitação consultada nesta página.</p>
+  </section>
+  <noscript><p>Ative JavaScript para confirmar sua identidade e enviar a solicitação com segurança.</p></noscript>
+</main></body></html>

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { accountErrorMessage, accountRequest, accountServiceReady } from '../src/account-api.ts';
 
 assert.equal(accountServiceReady({ available: true, migration: 3 }), false);
-assert.equal(accountServiceReady({ available: true, migration: 4 }), true);
+assert.equal(accountServiceReady({ available: true, migration: 4 }), false);
+assert.equal(accountServiceReady({ available: true, migration: 5 }), true);
 assert.equal(accountErrorMessage('/players/register', 404, { error: 'Not found' }), 'Server unavailable. Please try again later.');
 assert.equal(accountErrorMessage('/players/register', 409, { error: 'duplicate' }), 'Knight ID already taken.');
 assert.equal(accountErrorMessage('/players/login', 401, {}), 'Invalid credentials.');

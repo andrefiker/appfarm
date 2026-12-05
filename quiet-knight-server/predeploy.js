@@ -7,4 +7,4 @@ for(const file of ['tests/series-score.test.mjs','tests/consent.test.mjs','verif
   child.on('exit',code=>code===0?resolve():reject(new Error(file+' failed; inspect the bounded acceptance assertions')));
  });
 }
-console.log(JSON.stringify({event:'predeploy.complete',passed:true,suites:['clock-unit','push-unit','v3-to-v4-identity-preservation','v4-http-ws-redis-restart']}));
+console.log(JSON.stringify({event:'predeploy.complete',passed:true,suites:['clock-unit','push-unit','v3-to-v5-identity-preservation','v5-http-ws-redis-restart']}));

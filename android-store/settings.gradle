@@ -1,4 +1,9 @@
 pluginManagement {
+    // Upgrade only the explicit Forest store preflight. Existing AppFarm
+    // pipelines continue to resolve the same Android Gradle Plugin as before.
+    plugins {
+        id 'com.android.application' version (providers.gradleProperty('qkPlayStore').isPresent() ? '8.9.2' : '8.7.3')
+    }
     repositories {
         google()
         mavenCentral()

@@ -2,10 +2,15 @@ plugins {
     id 'com.android.application'
 }
 
+def playStorePreflight = providers.gradleProperty('qkPlayStore').isPresent()
+if (playStorePreflight && (!project.hasProperty('qkStandaloneForest') || project.hasProperty('qkStandaloneEmerald'))) {
+    throw new GradleException('qkPlayStore requires qkStandaloneForest and cannot select Emerald or Studio')
+}
+
 android {
     namespace 'com.andrefiker.appfarmwrapper'
-    compileSdk 35
-    buildToolsVersion '35.0.0'
+    compileSdk (playStorePreflight ? 36 : 35)
+    buildToolsVersion (playStorePreflight ? '36.0.0' : '35.0.0')
 
     defaultConfig {
         minSdk 26
@@ -38,8 +43,11 @@ android {
             }
             applicationId forestInstall ? 'com.andrefiker.quietknight.forest' : (emeraldInstall ? 'com.andrefiker.quietknight.emerald' : 'com.andrefiker.quietknight.appfarm.studio')
 
-            versionCode forestInstall ? 54 : (emeraldInstall ? 50 : 16)
-            versionName forestInstall ? '1.6.23' : (emeraldInstall ? '1.6.19' : '1.1.11')
+            // Store preparation retains Forest's package and data identity.
+            // Release remains unsigned; this flag never creates or changes keys.
+            targetSdk (playStorePreflight ? 36 : 35)
+            versionCode playStorePreflight ? 55 : (forestInstall ? 54 : (emeraldInstall ? 50 : 16))
+            versionName playStorePreflight ? '1.6.24' : (forestInstall ? '1.6.23' : (emeraldInstall ? '1.6.19' : '1.1.11'))
             resValue 'string', 'app_name', forestInstall ? 'Quiet Knight Forest' : (emeraldInstall ? 'Quiet Knight Emerald' : 'Quiet Knight')
             buildConfigField 'String', 'SOURCE_COMMIT', '"' + (System.getenv('GITHUB_SHA') ?: 'local-unverified') + '"'
             buildConfigField 'String', 'HOME_URL', '"https://quiet-knight-server-production.up.railway.app/assets/quiet-knight/index.html"'

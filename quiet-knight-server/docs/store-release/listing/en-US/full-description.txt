@@ -1,0 +1,20 @@
+Quiet Knight Forest brings together chess games, position study, and invited online play. The app interface is currently in English.
+
+A BOARD OF YOUR OWN
+Play the computer, choose White or Black, and adjust the difficulty. In the local studio, two people can also share one device with pass-and-play.
+
+ROOM TO EXPLORE
+Study positions with local Stockfish analysis, step through the moves, and try ideas in the position editor. Practise tactics and endgames with the included exercises, or explore curated opening starter lines.
+
+The studio includes FEN and PGN text tools and local Chess960 games. Engine evaluations are estimates from limited searches and can change with the position and thinking time. Chess960 is available in local modes only.
+
+MAKE THE TABLE YOURS
+Choose a light or dark appearance, text size, contrast, sounds, and animations. Move confirmation, left-handed controls, and Quiet Mode let you adjust how the table behaves.
+
+INVITE A FRIEND
+Create an online game and share an invitation, or join with a room code. Online play requires an internet connection and an available game service.
+
+OPTIONAL ACCOUNTS
+Start playing locally without creating an account. An optional account gives access to online results and history. Online games and account features send the data needed for those functions to the app's service.
+
+Computer play and the studio use a local chess engine. Multiplayer, account recovery, and online history require internet access. The interface, controls, and study text are currently in English.

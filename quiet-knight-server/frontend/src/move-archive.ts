@@ -12,6 +12,7 @@ const DB='quiet-knight-move-archive-v1';
 let opening:Promise<IDBDatabase>|undefined;
 const pending=new Map<string,{owner:string;snapshot:ArchiveSnapshot}>();
 const queues=new Map<string,Promise<void>>(),failures=new Map<string,Error>();
+const deletedOwners=new Set<string>();
 function database(){if(!opening)opening=new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('games',{keyPath:'key'});s.createIndex('owner','owner');};r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=undefined;};resolve(r.result);};r.onerror=()=>{opening=undefined;reject(r.error||Error('Archive storage unavailable'));};r.onblocked=()=>{opening=undefined;reject(Error('Close other Quiet Knight tabs and retry the archive.'));};});opening.catch(()=>{opening=undefined;});return opening;}
 export function replayArchive(s:ArchiveSnapshot):{startFen:string;moves:ArchiveMove[];fen:string}{
  if(!s.id||!Array.isArray(s.sans)||s.sans.length>4000||!s.sans.every(m=>typeof m==='string')||!['*','1-0','0-1','1/2-1/2'].includes(s.result))throw Error('Invalid archive game');
@@ -34,10 +35,20 @@ export function mergeArchive(owner:string,s:ArchiveSnapshot,old?:ArchiveEntry,no
  return row;
 }
 export function saveArchive(owner:string,snapshot:ArchiveSnapshot):Promise<void>{
+ if(deletedOwners.has(owner))return Promise.resolve();
  if(!owner)return Promise.reject(Error('Archive profile required'));
  const s=structuredClone(snapshot),key=JSON.stringify([owner,s.id]);pending.set(key,{owner,snapshot:s});
  const work=(queues.get(owner)||Promise.resolve()).catch(()=>{}).then(async()=>{const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('games','readwrite'),store=tx.objectStore('games'),r=store.get(key);r.onsuccess=()=>{try{store.put(mergeArchive(owner,s,r.result));}catch(e){tx.abort();reject(e);}};tx.oncomplete=()=>resolve();tx.onerror=tx.onabort=()=>reject(tx.error||Error('The move archive could not be saved'));});failures.delete(key);if(pending.get(key)?.snapshot===s)pending.delete(key);});
  queues.set(owner,work.catch(e=>{failures.set(key,e instanceof Error?e:Error('Archive save failed'));}));return work;
+}
+export async function eraseAccountArchive(owner:string):Promise<void>{
+ if(!/^[a-f0-9-]{36}$/.test(owner))throw Error('Invalid account identity');
+ deletedOwners.add(owner);
+ await queues.get(owner)?.catch(()=>{});
+ for(const [key,item]of pending)if(item.owner===owner){pending.delete(key);failures.delete(key);}
+ const db=await database();
+ await new Promise<void>((resolve,reject)=>{const tx=db.transaction('games','readwrite'),request=tx.objectStore('games').index('owner').openCursor(IDBKeyRange.only(owner));request.onsuccess=()=>{const cursor=request.result;if(cursor){cursor.delete();cursor.continue();}};tx.oncomplete=()=>resolve();tx.onerror=tx.onabort=()=>reject(tx.error||Error('Account archive could not be removed'));});
+ queues.delete(owner);
 }
 export async function retryArchive(owner:string){await queues.get(owner);await Promise.all([...pending.values()].filter(p=>p.owner===owner).map(p=>saveArchive(owner,p.snapshot)));}
 export async function flushArchive(owner:string){await queues.get(owner);const failure=[...failures].find(([key])=>JSON.parse(key)[0]===owner);if(failure)throw failure[1];}

@@ -39,7 +39,7 @@ async function stop() {
 
 try {
   await start();
-  assert.deepEqual((await request('/players/health')).data, { available: true, migration: 4 });
+  assert.deepEqual((await request('/players/health')).data, { available: true, migration: 5 });
   assert.equal((await request('/players/me')).status, 401);
   const guest = await post('/rooms', {});
   assert.equal(guest.status, 200);

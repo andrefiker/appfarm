@@ -86,12 +86,12 @@ try {
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema}`, max: 5, connectionTimeoutMillis: 3000 });
   const store = new IdentityStore({ pool });
   await store.migrate();
-  assert.equal((await store.health()).migration, 4);
+  assert.equal((await store.health()).migration, 5);
   redis = createClient({ url: process.env.REDIS_URL });
   redis.on('error', () => {});
   await redis.connect();
   await start();
-  assert.equal((await request('/players/health')).data.migration, 4);
+  assert.equal((await request('/players/health')).data.migration, 5);
   const frontend = await fetch(`${base}/assets/quiet-knight/index.html`, { signal: AbortSignal.timeout(8000) });
   assert.equal(frontend.status, 200, 'Android canonical frontend route must resolve');
   const html = await frontend.text();
@@ -160,7 +160,7 @@ try {
   await verifyClockServer({request,post,makeRoom,socket,waitFor,redis,pool,prefix,cookies:[a,b],restart:async()=>{await stop();await start();}});
   await verifyGuestServer({request,post,socket,waitFor,pool,accountCookie:a,restart:async()=>{await stop();await start();}});
   await verifyStudioServer({request,post,redis,prefix,socket,waitFor,accountCookie:a,restart:async()=>{await stop();await start();}});
-  console.log(JSON.stringify({ event: 'server.acceptance', passed: true, migration: 4, checks: ['canonical Android frontend and PWA manifest', 'optional accounts with protected records', 'registration and duplicate ID', 'room create/join and ownership', 'legal/illegal moves', 'authenticated WebSocket seats', 'reconnect/resume', 'untimed default and legacy clock preservation', 'nudge rate limit', 'resignation', 'checkmate', 'exactly-once results', 'server restart persistence'] }));
+  console.log(JSON.stringify({ event: 'server.acceptance', passed: true, migration: 5, checks: ['canonical Android frontend and PWA manifest', 'optional accounts with protected records', 'registration and duplicate ID', 'room create/join and ownership', 'legal/illegal moves', 'authenticated WebSocket seats', 'reconnect/resume', 'untimed default and legacy clock preservation', 'nudge rate limit', 'resignation', 'checkmate', 'exactly-once results', 'server restart persistence'] }));
 } finally {
   for (const ws of sockets) ws.terminate();
   await stop();

@@ -67,7 +67,8 @@ export class PushService {
   async subscribe(room,seatToken,input){
     this.require();const owner=seat(room,seatToken);if(!owner)throw new PushError(403,'You do not own a seat in this game');
     const item=parseSubscription(input);const digest=hash(owner.token);
-    const {rows}=await this.pool.query(`INSERT INTO qk_push_subscriptions(id,player_id,room_code,seat_identity_digest,endpoint,p256dh,auth) VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6) ON CONFLICT(endpoint) DO UPDATE SET player_id=EXCLUDED.player_id,room_code=EXCLUDED.room_code,seat_identity_digest=EXCLUDED.seat_identity_digest,p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,updated_at=now(),disabled_at=NULL RETURNING id,created_at,updated_at`,[owner.player?.id||null,room.code,digest,item.endpoint,item.p256dh,item.auth]);
+    const {rows}=await this.pool.query(`INSERT INTO qk_push_subscriptions(id,player_id,room_code,seat_identity_digest,endpoint,p256dh,auth) SELECT gen_random_uuid(),$1,$2,$3,$4,$5,$6 WHERE $1::uuid IS NULL OR EXISTS(SELECT 1 FROM qk_players WHERE id=$1 AND deletion_requested_at IS NULL) ON CONFLICT(endpoint) DO UPDATE SET player_id=EXCLUDED.player_id,room_code=EXCLUDED.room_code,seat_identity_digest=EXCLUDED.seat_identity_digest,p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,updated_at=now(),disabled_at=NULL RETURNING id,created_at,updated_at`,[owner.player?.id||null,room.code,digest,item.endpoint,item.p256dh,item.auth]);
+    if(!rows[0])throw new PushError(403,'This account is unavailable');
     return{subscribed:true,created_at:rows[0].created_at,updated_at:rows[0].updated_at};
   }
   async unsubscribe(room,seatToken,endpoint){
@@ -79,7 +80,7 @@ export class PushService {
   async subscriptionCount(room,targetColor){
     if(!this.available)return 0;
     const token=targetColor==='w'?room.white_token:targetColor==='b'?room.black_token:null;if(!token)return 0;
-    const {rows}=await this.pool.query('SELECT count(*)::int AS count FROM qk_push_subscriptions WHERE room_code=$1 AND seat_identity_digest=$2 AND disabled_at IS NULL',[room.code,hash(token)]);
+    const {rows}=await this.pool.query('SELECT count(*)::int AS count FROM qk_push_subscriptions WHERE room_code=$1 AND seat_identity_digest=$2 AND disabled_at IS NULL AND (player_id IS NULL OR EXISTS(SELECT 1 FROM qk_players WHERE id=player_id AND deletion_requested_at IS NULL))',[room.code,hash(token)]);
     return Number(rows[0]?.count)||0;
   }
   async hasEvent(eventId){const {rowCount}=await this.pool.query('SELECT 1 FROM qk_push_events WHERE event_id=$1',[eventId]);return rowCount>0;}
@@ -88,7 +89,7 @@ export class PushService {
     const claimed=await this.pool.query('INSERT INTO qk_push_events(event_id,event_kind,room_code,game_number,room_version) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING event_id',[plan.eventId,kind,room.code,room.game_number||1,room.version]);
     if(!claimed.rowCount)return{status:'duplicate',subscriptions:0,sent:0};
     const token=plan.targetColor==='w'?room.white_token:room.black_token;if(!token)return{status:'no-recipient',subscriptions:0,sent:0};
-    const {rows}=await this.pool.query('SELECT id,endpoint,p256dh,auth FROM qk_push_subscriptions WHERE room_code=$1 AND seat_identity_digest=$2 AND disabled_at IS NULL',[room.code,hash(token)]);
+    const {rows}=await this.pool.query('SELECT id,endpoint,p256dh,auth FROM qk_push_subscriptions WHERE room_code=$1 AND seat_identity_digest=$2 AND disabled_at IS NULL AND (player_id IS NULL OR EXISTS(SELECT 1 FROM qk_players WHERE id=player_id AND deletion_requested_at IS NULL))',[room.code,hash(token)]);
     const payload=JSON.stringify({kind,eventId:plan.eventId,roomCode:room.code,title:plan.title,body:plan.body});let sent=0;
     await Promise.all(rows.map(async row=>{try{
       await this.transport.sendNotification({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},payload,{TTL:kind==='move'?1800:600,urgency:'normal',topic:hash(plan.eventId).slice(0,32)});

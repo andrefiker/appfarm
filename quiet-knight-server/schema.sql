@@ -58,6 +58,7 @@ DO $$ BEGIN
   INSERT INTO qk_migrations(version) VALUES(3);
  END IF;
 END $$;
+
 DO $$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM qk_migrations WHERE version=4) THEN
   ALTER TABLE qk_players ADD COLUMN IF NOT EXISTS password_hash text;
@@ -97,5 +98,28 @@ DO $$ BEGIN
   );
   CREATE INDEX IF NOT EXISTS qk_computer_games_player_recent ON qk_computer_games(player_id,ended_at DESC);
   INSERT INTO qk_migrations(version) VALUES(4);
+ END IF;
+END $$;
+-- Deletion is a durable operation across PostgreSQL and Redis. The account is
+-- disabled at acceptance; a retryable worker completes removal before reporting
+-- success. This migration only adds state and never deletes an existing record.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM qk_migrations WHERE version=5) THEN
+  ALTER TABLE qk_players ADD COLUMN IF NOT EXISTS deletion_requested_at timestamptz;
+  CREATE TABLE IF NOT EXISTS qk_account_deletion_jobs(
+   id uuid PRIMARY KEY,
+   player_id uuid UNIQUE,
+   receipt_hash text NOT NULL UNIQUE CHECK(length(receipt_hash)=64),
+   status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed')),
+   requested_at timestamptz NOT NULL DEFAULT now(),
+   completed_at timestamptz,
+   attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
+   next_attempt_at timestamptz NOT NULL DEFAULT now(),
+   CHECK((status='pending' AND player_id IS NOT NULL AND completed_at IS NULL)
+      OR (status='completed' AND player_id IS NULL AND completed_at IS NOT NULL))
+  );
+  CREATE INDEX IF NOT EXISTS qk_account_deletion_pending
+   ON qk_account_deletion_jobs(next_attempt_at) WHERE status='pending';
+  INSERT INTO qk_migrations(version) VALUES(5);
  END IF;
 END $$;

@@ -42,7 +42,7 @@ try {
 
   await store.migrate();
   await store.migrate();
-  assert.deepEqual(await store.health(), { available: true, migration: 4 });
+  assert.deepEqual(await store.health(), { available: true, migration: 5 });
   const after = (await pool.query('SELECT id,handle,normalized_handle,credential_hash,quiet_points,scored_games,wins,draws,losses FROM qk_players ORDER BY id')).rows;
   assert.deepEqual(after, before, 'migration must preserve UUIDs, Knight IDs, credentials and Quiet Points');
   assert.deepEqual((await pool.query('SELECT id,result,white_player_id,black_player_id FROM qk_games ORDER BY game_number')).rows, gamesBefore);
@@ -61,7 +61,7 @@ try {
   assert.equal((await store.authenticate(null, recovered.session)).id, aliceId);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM qk_identity_sessions WHERE player_id=$1 AND revoked_at IS NULL', [aliceId])).rows[0].n, 1);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM qk_games')).rows[0].n, 3);
-  console.log(JSON.stringify({ event: 'identity.acceptance', passed: true, migration: 4, checks: ['v3-to-v4', 'idempotent migration', 'legacy UUID/ID/points/history preservation', 'human counters', 'secure claim', 'login', 'one-time recovery', 'session revocation'] }));
+  console.log(JSON.stringify({ event: 'identity.acceptance', passed: true, migration: 5, checks: ['v3-to-v5', 'idempotent migration', 'legacy UUID/ID/points/history preservation', 'human counters', 'secure claim', 'login', 'one-time recovery', 'session revocation'] }));
 } finally {
   await pool?.end();
   if (created) await admin.query(`DROP SCHEMA ${schema} CASCADE`);

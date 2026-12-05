@@ -8,6 +8,8 @@ export class AccountRequestError extends Error {
 }
 
 export function accountErrorMessage(path: string, status: number, payload: unknown): string {
+  if (path === '/players/deletion-status' && status === 404) return 'Deletion receipt not found or expired. Do not assume deletion completed.';
+  if (path === '/players/me/delete' && status === 401) return 'Sign in again and verify your current password, or check an existing deletion receipt.';
   if (status === 404 || status >= 500) return 'Server unavailable. Please try again later.';
   if (status === 409 && path === '/players/register') return 'Knight ID already taken.';
   if (status === 401 && path === '/players/login') return 'Invalid credentials.';
@@ -19,7 +21,7 @@ export function accountErrorMessage(path: string, status: number, payload: unkno
 
 export function accountServiceReady(payload: unknown): boolean {
   const health = payload as { available?: unknown; migration?: unknown } | null;
-  return health?.available === true && typeof health.migration === 'number' && health.migration >= 4;
+  return health?.available === true && typeof health.migration === 'number' && health.migration >= 5;
 }
 
 // Leading slashes keep WebView requests on the page's HTTPS origin. The Android

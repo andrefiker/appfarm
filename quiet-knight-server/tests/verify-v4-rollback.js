@@ -10,7 +10,7 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5 })
 const store = new IdentityStore({ pool });
 try {
   await store.migrate();
-  assert.equal((await store.health()).migration, 4);
+  assert.equal((await store.health()).migration, 5);
   if (process.env.QK_ROLLBACK_PHASE === 'seed') {
     const white = await store.register('RollbackAlpha', 'ordinarypass');
     const black = await store.register('RollbackBeta', 'ordinarypass');
@@ -35,7 +35,7 @@ try {
     assert.equal(await store.authenticate(null, state.session), null, 'recovery revokes old session');
     assert.equal((await store.login('ROLLBACKALPHA', 'newpassword')).player.id, state.whiteId);
     assert.equal((await store.recent(state.whiteId))[0].id, state.gameId);
-    console.log(JSON.stringify({ event: 'rollback.acceptance', passed: true, migration: 4, checks: ['UUIDs', 'Knight IDs', 'password hashes', 'existing session', 'recovery', 'Quiet Points', 'human results', 'game history'] }));
+    console.log(JSON.stringify({ event: 'rollback.acceptance', passed: true, migration: 5, checks: ['UUIDs', 'Knight IDs', 'password hashes', 'existing session', 'recovery', 'Quiet Points', 'human results', 'game history'] }));
   } else throw new Error('QK_ROLLBACK_PHASE must be seed or verify');
 } finally {
   await pool.end();

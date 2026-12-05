@@ -1,3 +1,4 @@
+import { recoverLocalDeletion } from './deletion-local-cleanup.js';
 const RECEIPT_KEY = 'qk-deletion-receipt-v1';
 const element = id => document.getElementById(id);
 const value = id => element(id).value;
@@ -25,14 +26,23 @@ function newReceipt() {
 async function removeLocalProfile(playerId) {
   const prefixes = ['qk-local-save-v1:', 'qk-local-table-id-v1:', 'qk-recent-games-v1:', 'qk-study-v2:', 'qk-scoreboard-rival-v1:', 'qk-scoreboard-pin-v1:'].map(prefix => prefix + playerId);
   for (const key of Object.keys(localStorage)) if (prefixes.some(base => key === base || key.startsWith(base + ':'))) localStorage.removeItem(key);
-  for (const key of ['qk-player-token-v1','qk-player-profile-v1','qk-player-active-v1']) localStorage.removeItem(key);
+  // A different profile may have signed in since the deletion request. Its
+  // legacy credential must not be erased by this receipt's recovery sweep.
+  let activeProfile;
+  try { activeProfile = JSON.parse(localStorage.getItem('qk-player-profile-v1') || 'null'); } catch {}
+  if (activeProfile?.id === playerId)
+    for (const key of ['qk-player-token-v1','qk-player-profile-v1','qk-player-active-v1']) localStorage.removeItem(key);
   await new Promise((resolve, reject) => {
     const opening = indexedDB.open('quiet-knight-move-archive-v1', 1);
+    opening.onupgradeneeded = () => {
+      const games = opening.result.createObjectStore('games', { keyPath: 'key' });
+      games.createIndex('owner', 'owner');
+    };
     opening.onerror = () => reject(new Error('Arquivo local indisponível.'));
     opening.onblocked = () => reject(new Error('Feche outras abas do Quiet Knight.'));
     opening.onsuccess = () => {
       const db = opening.result;
-      if (!db.objectStoreNames.contains('games')) { db.close(); resolve(); return; }
+      if (!db.objectStoreNames.contains('games')) { db.close(); reject(new Error('Arquivo local não reconhecido.')); return; }
       const tx = db.transaction('games', 'readwrite');
       const cursor = tx.objectStore('games').index('owner').openCursor(IDBKeyRange.only(playerId));
       cursor.onsuccess = () => { if (cursor.result) { cursor.result.delete(); cursor.result.continue(); } };
@@ -45,11 +55,26 @@ async function removeLocalProfile(playerId) {
 async function status() {
   element('status-button').disabled = true;
   try {
-    const data = await request('/players/deletion-status', { receipt: value('receipt').trim() });
+    const checkedReceipt = value('receipt').trim();
+    const data = await request('/players/deletion-status', { receipt: checkedReceipt });
     if (data.status === 'completed') tell('status', 'Exclusão concluída no serviço ativo. O cadastro, as credenciais e os dados vinculados descritos acima foram removidos. Cópias em outros dispositivos e arquivos exportados precisam ser removidos lá.');
     else if (data.status === 'pending') tell('status', data.retrying ? 'Solicitação aceita; a conta está desativada. Houve uma interrupção no processamento e o servidor tentará novamente. A exclusão ainda não foi concluída.' : 'Solicitação aceita; a conta está desativada. A remoção dos dados está pendente. Consulte novamente para confirmar a conclusão.');
     else throw new Error('Estado de exclusão não reconhecido.');
-    if (saved?.localCleanupIncomplete) tell('request-message', 'A solicitação foi aceita, mas não foi possível confirmar a limpeza dos dados locais. Feche outras abas e remova os dados do Quiet Knight neste dispositivo depois de guardar seu comprovante.');
+    // This runs only after a confirmed response. A 404, failed request, or a
+    // manually entered receipt for another account never removes local data.
+    let currentSaved;
+    try { currentSaved = JSON.parse(localStorage.getItem(RECEIPT_KEY) || 'null'); } catch {}
+    const recovery = await recoverLocalDeletion({ receipt: checkedReceipt, status: data.status, saved: currentSaved, removeLocalProfile,
+      persist: updated => {
+        const latest = JSON.parse(localStorage.getItem(RECEIPT_KEY) || 'null');
+        if (latest?.receipt === checkedReceipt && latest.playerId === updated.playerId)
+          localStorage.setItem(RECEIPT_KEY, JSON.stringify(updated));
+      } });
+    if (recovery.matched) {
+      saved = recovery.saved;
+      if (saved.localCleanupIncomplete) tell('request-message', 'A solicitação foi aceita, mas não foi possível confirmar a limpeza dos dados locais. Feche outras abas e consulte novamente para tentar a limpeza, ou remova os dados do Quiet Knight neste dispositivo depois de guardar seu comprovante.');
+      else tell('request-message', 'Dados locais deste perfil removidos deste navegador. Os dados de outros perfis foram preservados.');
+    }
   } catch (error) { tell('status', error.message || 'Falha de conexão. Consulte novamente; não repita a exclusão sem verificar o andamento.'); }
   finally { element('status-button').disabled = false; }
 }

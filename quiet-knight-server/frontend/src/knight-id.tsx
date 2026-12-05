@@ -37,10 +37,12 @@ export function useKnightId(){
    localStorage.setItem(DELETION_RECEIPT_KEY,JSON.stringify({receipt,playerId}));
    const result=await accountRequest<{status:string}>('/players/me/delete',{password,confirm_handle,receipt},identityHeaders());
    if(result.status!=='pending')throw Error('Deletion status could not be verified. Check your private receipt.');
-   let localCleanupIncomplete=false;
-   try{removeAccountLocalStorage(playerId);await eraseAccountArchive(playerId);}catch{localCleanupIncomplete=true;}
-   localStorage.setItem(DELETION_RECEIPT_KEY,JSON.stringify({receipt,playerId,localCleanupIncomplete}));
+   // Stop profile-owned effects before waiting for IndexedDB. The status page
+   // performs a further scoped sweep after this React application unmounts.
    authRevision.current++;setPlayer(null);setGames([]);setComputerGames([]);setRecoveryCode('');
+   let localCleanupIncomplete=false;
+   try{removeAccountLocalStorage(playerId);await eraseAccountArchive(playerId);removeAccountLocalStorage(playerId);}catch{localCleanupIncomplete=true;}
+   localStorage.setItem(DELETION_RECEIPT_KEY,JSON.stringify({receipt,playerId,localCleanupIncomplete}));
    window.location.assign('/delete-account.html');
    return true;
   }catch(e){setError((e instanceof Error?e.message:'Deletion could not be confirmed.')+' Check deletion status before retrying.');return false;}

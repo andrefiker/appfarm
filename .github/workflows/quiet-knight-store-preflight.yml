@@ -115,7 +115,7 @@ jobs:
             sleep 1
           done
           curl --silent --show-error --fail http://127.0.0.1:4173/ >/dev/null
-          npx playwright test store-offline.spec.js --workers=1 --reporter=list
+          npx playwright test store-offline.spec.js deletion-recovery.spec.js --workers=1 --reporter=list
 
       - name: Collect passing web preview screenshots
         run: |
@@ -143,7 +143,16 @@ jobs:
           gradle-version: 8.11.1
 
       - name: Install API 36 build tools
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+        run: |
+          QK_SDKMANAGER=""
+          for candidate in "${ANDROID_HOME:?Android SDK root missing}/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then QK_SDKMANAGER="$candidate"; break; fi
+          done
+          if [ -z "$QK_SDKMANAGER" ]; then
+            echo 'Android SDK manager is missing from the runner SDK installation.' >&2
+            exit 1
+          fi
+          "$QK_SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
 
       - name: Bundle only the verified frontend
         run: |

@@ -118,6 +118,8 @@ try {
   assert.equal((await request('/players/recover', { handle: 'DeleteAlice', recovery_code: alice.data.recovery_code, password })).status, 401);
   await Promise.race([socketClosed, delay(3000).then(() => { throw new Error('Deleted account websocket was not closed'); })]);
   await waitCompleted(token);
+  const completedMarkerTtl = await redis.ttl(prefix + 'deleted-player:' + aliceId);
+  assert.ok(completedMarkerTtl > 0 && completedMarkerTtl <= 30 * 86400, 'A completed deletion never leaves an unbounded UUID marker');
   for (const table of ['qk_players', 'qk_identity_sessions', 'qk_computer_games', 'qk_push_subscriptions']) {
     const field = table === 'qk_players' ? 'id' : 'player_id';
     assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${field}=$1`, [aliceId])).rows[0].n, 0, table);
@@ -151,6 +153,8 @@ try {
   await failing.request(charlieId, { password, confirm_handle: 'RetryCharlie', receipt: retryToken });
   const pendingJob = (await pool.query('SELECT id FROM qk_account_deletion_jobs WHERE player_id=$1', [charlieId])).rows[0];
   assert.equal(await failing.processJob(pendingJob.id), false);
+  const pendingMarkerTtl = await redis.ttl(prefix + 'deleted-player:' + charlieId);
+  assert.ok(pendingMarkerTtl > 0 && pendingMarkerTtl <= 30 * 86400, 'A failed attempt also creates its marker with bounded retention');
   assert.equal((await failing.status(retryToken)).status, 'pending');
   assert.equal((await failing.status(retryToken)).retrying, true);
   assert.equal(await identities.authenticate(null, ch.split('=')[1]), null);

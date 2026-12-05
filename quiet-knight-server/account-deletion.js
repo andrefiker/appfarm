@@ -113,7 +113,10 @@ export class AccountDeletionService {
       // Lock the account before cleaning dependent data. Concurrent inserts that
       // acquired a foreign-key lock first finish before this snapshot is read.
       await c.query('SELECT id FROM qk_players WHERE id=$1 FOR UPDATE', [playerId]);
-      await this.redis.set(deletionBlockKey(this.keyPrefix, playerId), '1');
+      // Bound retention in the same atomic command that creates the marker.
+      // Every pending attempt refreshes it; a crash after SQL COMMIT cannot
+      // leave a permanent identifier awaiting a best-effort EXPIRE command.
+      await this.redis.set(deletionBlockKey(this.keyPrefix, playerId), '1', { EX: 30 * 86400 });
       await this.redis.publish(`${this.keyPrefix}account-disabled`, playerId);
       await this.onDisabled(playerId);
       await this.cleanRooms(playerId, c);
@@ -135,8 +138,7 @@ export class AccountDeletionService {
       await c.query("UPDATE qk_account_deletion_jobs SET player_id=NULL,status='completed',completed_at=now(),attempts=attempts+1 WHERE id=$1", [jobId]);
       await c.query('COMMIT');
       // Room versions were advanced, capabilities rotated and all account
-      // sessions revoked. The short-lived marker also rejects stale writers.
-      await this.redis.expire(deletionBlockKey(this.keyPrefix, playerId), 30 * 86400).catch(() => {});
+      // sessions revoked. The already-expiring marker rejects stale writers.
       this.logger('account.deletion.completed');
       return true;
     } catch {
